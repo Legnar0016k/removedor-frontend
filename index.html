@@ -23,10 +23,10 @@
 
     <div class="w-full max-w-4xl bg-white shadow-xl rounded-xl p-8 space-y-6">
         <h1 class="text-3xl font-bold text-center text-gray-800">
-            Cliente API: Remoción de Fondos (U2NET)
+            Removedor de imagenes Legnar v1.3
         </h1>
         <p class="text-center text-sm text-gray-500">
-            Tu backend de Python pesado está corriendo en Cloud Run. Este es el frontend que lo consume.
+            Nueva version de app 1.3 para remover fondos de imagenes
         </p>
 
         <!-- Zona de Carga de Archivos -->
@@ -55,7 +55,7 @@
             <button id="processButton"
                     class="w-full py-3 px-6 bg-blue-600 text-white font-semibold rounded-lg shadow-md hover:bg-blue-700 transition-colors disabled:bg-gray-400"
                     disabled>
-                Procesar Imagen (Llamar API)
+                Procesar Imagen...
             </button>
 
             <!-- Indicador de Carga y Mensajes -->
@@ -66,6 +66,10 @@
                 </a>
             </div>
         </div>
+
+         <!-- FOOTER (Pie de página) -->
+        <footer class="pt-6 border-t border-gray-200 mt-6 text-center text-sm text-gray-500">
+            Creado por Raul Rangel
         
     </div>
 
@@ -146,7 +150,7 @@
             processButton.disabled = true;
             downloadArea.classList.add('hidden');
             resultImage.src = "https://placehold.co/400x300/e0e0e0/555555?text=PROCESANDO...";
-            updateStatus("Enviando a Cloud Run (puede tomar unos segundos en el cold start)...");
+            updateStatus("Procesando... (puede tomar unos segundos en el cold start)...");
 
             const formData = new FormData();
             formData.append('file', selectedFile);
