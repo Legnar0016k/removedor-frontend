@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Removedor de Fondos - Cliente API</title>
+    <!-- Carga Tailwind CSS para estilos rápidos y responsivos -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        /* Estilo personalizado para la zona de drag-and-drop */
+        #drop-zone {
+            border: 3px dashed #3498db;
+            transition: all 0.3s ease;
+            cursor: pointer;
+        }
+        #drop-zone.dragover {
+            border-color: #2ecc71;
+            background-color: #ecf0f1;
+        }
+    </style>
+</head>
+<body class="bg-gray-100 min-h-screen flex items-center justify-center p-4">
+
+    <div class="w-full max-w-4xl bg-white shadow-xl rounded-xl p-8 space-y-6">
+        <h1 class="text-3xl font-bold text-center text-gray-800">
+            Cliente API: Remoción de Fondos (U2NET)
+        </h1>
+        <p class="text-center text-sm text-gray-500">
+            Tu backend de Python pesado está corriendo en Cloud Run. Este es el frontend que lo consume.
+        </p>
+
+        <!-- Zona de Carga de Archivos -->
+        <div id="drop-zone" class="p-12 text-center rounded-lg hover:shadow-md transition-shadow">
+            <p class="text-lg font-semibold text-gray-600 mb-2">Arrastra y suelta una imagen aquí</p>
+            <p class="text-sm text-gray-400">O haz clic para seleccionar un archivo (PNG, JPG)</p>
+            <input type="file" id="fileInput" accept="image/*" class="hidden">
+        </div>
+
+        <!-- Previsualizaciones y Botones -->
+        <div class="flex flex-col md:flex-row gap-4 pt-4">
+            <!-- Previsualización Original -->
+            <div class="flex-1 bg-gray-50 p-4 rounded-lg shadow-inner">
+                <h3 class="text-lg font-medium mb-3 text-gray-700">Original</h3>
+                <img id="image-preview" class="w-full max-h-64 object-contain rounded-lg border border-gray-200" src="https://placehold.co/400x300/e0e0e0/555555?text=Carga+Imagen" alt="Previsualización Original" onerror="this.onerror=null;this.src='https://placehold.co/400x300/e0e0e0/555555?text=Carga+Imagen';" />
+            </div>
+            <!-- Resultado -->
+            <div class="flex-1 bg-gray-50 p-4 rounded-lg shadow-inner">
+                <h3 class="text-lg font-medium mb-3 text-gray-700">Resultado Transparente</h3>
+                <img id="result-image" class="w-full max-h-64 object-contain rounded-lg border border-gray-200 bg-white" src="https://placehold.co/400x300/e0e0e0/555555?text=Esperando..." alt="Resultado sin Fondo" onerror="this.onerror=null;this.src='https://placehold.co/400x300/e0e0e0/555555?text=Esperando...';" />
+            </div>
+        </div>
+
+        <!-- Controles y Estado -->
+        <div class="space-y-4">
+            <button id="processButton"
+                    class="w-full py-3 px-6 bg-blue-600 text-white font-semibold rounded-lg shadow-md hover:bg-blue-700 transition-colors disabled:bg-gray-400"
+                    disabled>
+                Procesar Imagen (Llamar API)
+            </button>
+
+            <!-- Indicador de Carga y Mensajes -->
+            <div id="statusMessage" class="text-center font-medium min-h-6"></div>
+            <div id="downloadArea" class="text-center hidden">
+                <a id="downloadLink" class="inline-block py-2 px-4 bg-green-500 text-white font-semibold rounded-lg hover:bg-green-600 transition-colors" download="imagen_sin_fondo.png">
+                    Descargar Resultado PNG
+                </a>
+            </div>
+        </div>
+        
+    </div>
+
+    <script>
+        // *** IMPORTANTE: REEMPLAZA ESTA URL CON LA URL DE TU SERVICIO CLOUD RUN ***
+        const API_URL = "https://removedor-final-507905586748.us-central1.run.app/remover";
+        // *************************************************************************
+
+        const dropZone = document.getElementById('drop-zone');
+        const fileInput = document.getElementById('fileInput');
+        const imagePreview = document.getElementById('image-preview');
+        const resultImage = document.getElementById('result-image');
+        const processButton = document.getElementById('processButton');
+        const statusMessage = document.getElementById('statusMessage');
+        const downloadArea = document.getElementById('downloadArea');
+        const downloadLink = document.getElementById('downloadLink');
+
+        let selectedFile = null;
+
+        // --- Funciones de Utilidad ---
+
+        function updateStatus(message, isError = false) {
+            statusMessage.textContent = message;
+            statusMessage.className = isError 
+                ? 'text-center font-medium text-red-600 min-h-6'
+                : 'text-center font-medium text-gray-700 min-h-6';
+        }
+
+        function setFile(file) {
+            selectedFile = file;
+            if (file) {
+                const url = URL.createObjectURL(file);
+                imagePreview.src = url;
+                resultImage.src = "https://placehold.co/400x300/e0e0e0/555555?text=Esperando...";
+                processButton.disabled = false;
+                downloadArea.classList.add('hidden');
+                updateStatus(`Archivo listo: ${file.name}`);
+            } else {
+                imagePreview.src = "https://placehold.co/400x300/e0e0e0/555555?text=Carga+Imagen";
+                processButton.disabled = true;
+                updateStatus("Selecciona una imagen para empezar.");
+            }
+        }
+
+        // --- Manejo de Eventos Drag & Drop ---
+        dropZone.addEventListener('dragover', (e) => {
+            e.preventDefault();
+            dropZone.classList.add('dragover');
+        });
+
+        dropZone.addEventListener('dragleave', () => {
+            dropZone.classList.remove('dragover');
+        });
+
+        dropZone.addEventListener('drop', (e) => {
+            e.preventDefault();
+            dropZone.classList.remove('dragover');
+            const files = e.dataTransfer.files;
+            if (files.length && files[0].type.startsWith('image/')) {
+                setFile(files[0]);
+            } else {
+                updateStatus("Formato de archivo no válido. Por favor, sube una imagen.", true);
+            }
+        });
+
+        dropZone.addEventListener('click', () => fileInput.click());
+        fileInput.addEventListener('change', (e) => {
+            if (e.target.files.length) {
+                setFile(e.target.files[0]);
+            }
+        });
+
+        // --- Llamada a la API de Cloud Run con Backoff ---
+
+        async function processImage() {
+            if (!selectedFile) return;
+
+            processButton.disabled = true;
+            downloadArea.classList.add('hidden');
+            resultImage.src = "https://placehold.co/400x300/e0e0e0/555555?text=PROCESANDO...";
+            updateStatus("Enviando a Cloud Run (puede tomar unos segundos en el cold start)...");
+
+            const formData = new FormData();
+            formData.append('file', selectedFile);
+
+            const maxRetries = 3;
+            let delay = 1000; // 1 segundo
+            
+            for (let i = 0; i < maxRetries; i++) {
+                try {
+                    const response = await fetch(API_URL, {
+                        method: 'POST',
+                        body: formData,
+                        // El navegador añade automáticamente el 'Content-Type: multipart/form-data'
+                    });
+
+                    if (response.ok) {
+                        const blob = await response.blob();
+                        const resultUrl = URL.createObjectURL(blob);
+                        resultImage.src = resultUrl;
+                        downloadLink.href = resultUrl;
+                        downloadLink.download = `sin_fondo_${selectedFile.name.split('.')[0] || 'resultado'}.png`;
+                        downloadArea.classList.remove('hidden');
+                        updateStatus("✅ ¡Procesamiento Exitoso! La imagen sin fondo está lista.");
+                        return; // Salir de la función si es exitoso
+                    } else if (response.status === 503 && i < maxRetries - 1) {
+                        // Error 503 es a menudo un "cold start" o error temporal. Reintentar.
+                        updateStatus(`Error 503 (Servicio no disponible). Reintentando en ${delay / 1000}s...`);
+                        await new Promise(resolve => setTimeout(resolve, delay));
+                        delay *= 2; // Backoff exponencial
+                    } else {
+                        // Otros errores (400, 500, etc.)
+                        const errorText = await response.text();
+                        throw new Error(`Error ${response.status}: ${errorText}`);
+                    }
+                } catch (error) {
+                    if (i === maxRetries - 1) {
+                         updateStatus(`❌ Error fatal después de ${maxRetries} intentos: ${error.message}`, true);
+                         console.error(error);
+                    } else {
+                        // El bucle continuará si no es el último intento
+                    }
+                }
+            }
+            processButton.disabled = false;
+        }
+
+        processButton.addEventListener('click', processImage);
+
+        // Inicializar el estado al cargar
+        setFile(null); 
+    </script>
+</body>
+</html>
