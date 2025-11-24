@@ -17,6 +17,19 @@
             border-color: #2ecc71;
             background-color: #ecf0f1;
         }
+        /* Estilos para los selectores de color */
+        .color-swatch {
+            width: 40px;
+            height: 40px;
+            border-radius: 50%;
+            cursor: pointer;
+            border: 3px solid transparent;
+            transition: border-color 0.2s;
+        }
+        .color-swatch.selected {
+            border-color: #2ecc71; /* Verde al seleccionar */
+            box-shadow: 0 0 0 3px rgba(46, 204, 113, 0.5);
+        }
     </style>
 </head>
 <body class="bg-gray-100 min-h-screen flex items-center justify-center p-4">
@@ -36,7 +49,7 @@
             <input type="file" id="fileInput" accept="image/*" class="hidden">
         </div>
 
-        <!-- Previsualizaciones y Botones -->
+        <!-- Previsualizaciones -->
         <div class="flex flex-col md:flex-row gap-4 pt-4">
             <!-- Previsualización Original -->
             <div class="flex-1 bg-gray-50 p-4 rounded-lg shadow-inner">
@@ -45,8 +58,20 @@
             </div>
             <!-- Resultado -->
             <div class="flex-1 bg-gray-50 p-4 rounded-lg shadow-inner">
-                <h3 class="text-lg font-medium mb-3 text-gray-700">Resultado Transparente</h3>
+                <h3 class="text-lg font-medium mb-3 text-gray-700">Resultado</h3>
+                <!-- Nota: bg-white se mantiene como fallback visible -->
                 <img id="result-image" class="w-full max-h-64 object-contain rounded-lg border border-gray-200 bg-white" src="https://placehold.co/400x300/e0e0e0/555555?text=Esperando..." alt="Resultado sin Fondo" onerror="this.onerror=null;this.src='https://placehold.co/400x300/e0e0e0/555555?text=Esperando...';" />
+            </div>
+        </div>
+        
+        <!-- SELECCIÓN DE FONDO -->
+        <div id="backgroundControls" class="pt-4 space-y-3 border-t border-gray-200 hidden">
+            <h3 class="text-lg font-semibold text-gray-700">2. Elige un Fondo (Opcional)</h3>
+            <p class="text-sm text-gray-500">Haz clic para aplicar un fondo de color mate, ideal para carnets o documentos.</p>
+            <div id="colorSwatches" class="flex gap-4 justify-center flex-wrap">
+                <button id="transparentBtn" data-color="transparent" class="px-4 py-2 text-sm bg-gray-300 rounded-full hover:bg-gray-400 transition-colors">
+                    Transparente
+                </button>
             </div>
         </div>
 
@@ -55,29 +80,42 @@
             <button id="processButton"
                     class="w-full py-3 px-6 bg-blue-600 text-white font-semibold rounded-lg shadow-md hover:bg-blue-700 transition-colors disabled:bg-gray-400"
                     disabled>
-                Procesar Imagen...
+                1. Procesar Imagen (Llamar API)
             </button>
+            
+            <!-- BARRA DE PROGRESO -->
+            <div id="progressBarContainer" class="hidden w-full h-3 bg-gray-200 rounded-full overflow-hidden">
+                <div id="progressBar" class="h-full bg-blue-500 transition-all duration-500 ease-linear" style="width: 0%"></div>
+            </div>
 
             <!-- Indicador de Carga y Mensajes -->
-            <div id="statusMessage" class="text-center font-medium min-h-6"></div>
+            <!-- Se actualiza el min-h para que el warm-up no cause CLS -->
+            <div id="statusMessage" class="text-center font-medium min-h-6"></div> 
             <div id="downloadArea" class="text-center hidden">
-                <a id="downloadLink" class="inline-block py-2 px-4 bg-green-500 text-white font-semibold rounded-lg hover:bg-green-600 transition-colors" download="imagen_sin_fondo.png">
-                    Descargar Resultado PNG
+                <!-- El href y download se actualizarán dinámicamente -->
+                <a id="downloadLink" href="#" class="inline-block py-2 px-4 bg-green-500 text-white font-semibold rounded-lg hover:bg-green-600 transition-colors">
+                    Descargar Imagen Final
                 </a>
             </div>
         </div>
-
-         <!-- FOOTER (Pie de página) -->
+        
+        <!-- FOOTER (Pie de página) -->
         <footer class="pt-6 border-t border-gray-200 mt-6 text-center text-sm text-gray-500">
             Creado por Raul Rangel
+        </footer>
         
     </div>
 
+    <!-- El canvas se usará para la composición pero permanecerá oculto -->
+    <canvas id="compositionCanvas" class="hidden"></canvas> 
+
     <script>
+        // *************************************************************************
         // *** IMPORTANTE: REEMPLAZA ESTA URL CON LA URL DE TU SERVICIO CLOUD RUN ***
         const API_URL = "https://removedor-final-507905586748.us-central1.run.app/remover";
         // *************************************************************************
 
+        // Referencias a elementos UI
         const dropZone = document.getElementById('drop-zone');
         const fileInput = document.getElementById('fileInput');
         const imagePreview = document.getElementById('image-preview');
@@ -86,10 +124,37 @@
         const statusMessage = document.getElementById('statusMessage');
         const downloadArea = document.getElementById('downloadArea');
         const downloadLink = document.getElementById('downloadLink');
+        const progressBarContainer = document.getElementById('progressBarContainer');
+        const progressBar = document.getElementById('progressBar');
+        const backgroundControls = document.getElementById('backgroundControls');
+        const colorSwatchesContainer = document.getElementById('colorSwatches');
+        const transparentBtn = document.getElementById('transparentBtn');
+        const compositionCanvas = document.getElementById('compositionCanvas');
 
+        // Variables de Estado
         let selectedFile = null;
+        let progressInterval = null;
+        let preloadedImage = null;          // Objeto Image precargado
+        let currentDownloadUrl = null;      // Guarda la URL del blob para limpiar después
+        
+        // Colores Mate Predefinidos (Hex)
+        const matteColors = {
+            'Blanco': '#FFFFFF',
+            'Azul ID': '#4682B4', // Azul acerado, estándar para documentos
+            'Rojo': '#E74C3C',
+            'Gris': '#95A5A6',
+            'Negro': '#000000',
+        };
 
         // --- Funciones de Utilidad ---
+        
+        // Función para liberar la URL del blob anterior
+        function revokeCurrentDownloadUrl() {
+            if (currentDownloadUrl) {
+                URL.revokeObjectURL(currentDownloadUrl);
+                currentDownloadUrl = null;
+            }
+        }
 
         function updateStatus(message, isError = false) {
             statusMessage.textContent = message;
@@ -106,6 +171,10 @@
                 resultImage.src = "https://placehold.co/400x300/e0e0e0/555555?text=Esperando...";
                 processButton.disabled = false;
                 downloadArea.classList.add('hidden');
+                backgroundControls.classList.add('hidden'); // Ocultar controles de fondo
+                revokeCurrentDownloadUrl(); // Limpiar URL anterior
+                preloadedImage = null; // Reiniciar imagen precargada
+                stopProgressSimulation(false);
                 updateStatus(`Archivo listo: ${file.name}`);
             } else {
                 imagePreview.src = "https://placehold.co/400x300/e0e0e0/555555?text=Carga+Imagen";
@@ -114,7 +183,196 @@
             }
         }
 
-        // --- Manejo de Eventos Drag & Drop ---
+        // --- Lógica de la Barra de Progreso SIMULADA ---
+
+        function startProgressSimulation() {
+            progressBarContainer.classList.remove('hidden');
+            progressBar.style.width = '5%';
+            
+            let progress = 5;
+            progressInterval = setInterval(() => {
+                if (progress < 95) {
+                    progress += 1; 
+                    progressBar.style.width = `${progress}%`;
+                }
+            }, 500);
+        }
+
+        function stopProgressSimulation(isSuccess = false) {
+            clearInterval(progressInterval);
+            progressInterval = null;
+
+            if (isSuccess) {
+                progressBar.style.width = '100%';
+                setTimeout(() => {
+                    progressBarContainer.classList.add('hidden');
+                    progressBar.style.width = '0%';
+                }, 1000);
+            } else {
+                progressBarContainer.classList.add('hidden');
+                progressBar.style.width = '0%';
+            }
+        }
+        
+        /**
+         * Precarga la imagen transparente en un objeto Image.
+         * Se resuelve solo cuando la imagen está decodificada y lista para ser dibujada.
+         * @param {Blob} blob El archivo binario PNG transparente.
+         */
+        function preloadTransparentImage(blob) {
+            return new Promise((resolve, reject) => {
+                preloadedImage = new Image();
+                preloadedImage.crossOrigin = "anonymous";
+                // Usamos una URL temporal para cargar el blob
+                const url = URL.createObjectURL(blob); 
+                preloadedImage.src = url;
+
+                preloadedImage.onload = () => {
+                    URL.revokeObjectURL(url); // Liberar la URL temporal inmediatamente
+                    resolve();
+                };
+                preloadedImage.onerror = (e) => {
+                    updateStatus("Error de precarga de la imagen.", true);
+                    URL.revokeObjectURL(url);
+                    reject(e);
+                };
+            });
+        }
+        
+        // --- Lógica de Composición de Fondos ---
+        
+        // Genera los botones de selección de color
+        function setupColorSwatches() {
+            Object.entries(matteColors).forEach(([name, hex]) => {
+                const swatch = document.createElement('div');
+                swatch.className = 'color-swatch';
+                swatch.style.backgroundColor = hex;
+                swatch.title = name;
+                swatch.setAttribute('data-color', hex);
+                swatch.addEventListener('click', () => applyBackground(hex));
+                colorSwatchesContainer.appendChild(swatch);
+            });
+            // Inicializa transparente como seleccionado
+            transparentBtn.classList.add('selected');
+            transparentBtn.addEventListener('click', () => applyBackground('transparent'));
+        }
+
+        function setActiveSwatch(color) {
+            document.querySelectorAll('.color-swatch, #transparentBtn').forEach(el => {
+                el.classList.remove('selected');
+            });
+            if (color === 'transparent') {
+                transparentBtn.classList.add('selected');
+            } else {
+                const activeEl = document.querySelector(`.color-swatch[data-color="${color}"]`);
+                if (activeEl) {
+                    activeEl.classList.add('selected');
+                }
+            }
+        }
+
+        /**
+         * Combina la imagen transparente precargada con un color de fondo sólido usando Canvas.
+         * Esta función ASUME que 'preloadedImage' ya está completamente cargada.
+         * @param {string} color El código hexadecimal del color o 'transparent'.
+         */
+        function applyBackground(color) {
+            if (!preloadedImage) {
+                updateStatus("Error: La imagen transparente aún no está precargada.", true);
+                return;
+            } 
+            
+            // 1. Marcar el swatch como activo
+            setActiveSwatch(color);
+            revokeCurrentDownloadUrl(); // Limpiar la URL de descarga anterior
+            
+            const baseName = selectedFile.name.split('.')[0] || 'resultado';
+
+            if (color === 'transparent') {
+                // Si es transparente, simplemente mostramos la imagen precargada
+                // Usamos el propio objeto preloadedImage para obtener el blob de vuelta 
+                // Esto fuerza a que el navegador muestre el PNG transparente
+                
+                // 1. Dibujar solo la imagen en el canvas (para obtener un nuevo blob PNG)
+                compositionCanvas.width = preloadedImage.width;
+                compositionCanvas.height = preloadedImage.height;
+                const ctx = compositionCanvas.getContext('2d');
+                ctx.clearRect(0, 0, compositionCanvas.width, compositionCanvas.height); // Fondo transparente
+                ctx.drawImage(preloadedImage, 0, 0);
+
+                // 2. Obtener el blob transparente
+                compositionCanvas.toBlob((blob) => {
+                    currentDownloadUrl = URL.createObjectURL(blob);
+                    resultImage.src = currentDownloadUrl;
+                    downloadLink.href = currentDownloadUrl;
+                    downloadLink.download = `sin_fondo_${baseName}.png`;
+                    updateStatus("Resultado transparente cargado. Listo para descargar.");
+                }, 'image/png');
+                
+                return;
+            }
+
+            // --- Lógica de composición con imagen precargada (¡Instantánea!) ---
+
+            // 2. Configurar el Canvas usando las dimensiones de la imagen precargada
+            compositionCanvas.width = preloadedImage.width;
+            compositionCanvas.height = preloadedImage.height;
+            const ctx = compositionCanvas.getContext('2d');
+
+            // 3. Dibujar el fondo sólido
+            ctx.fillStyle = color;
+            ctx.fillRect(0, 0, preloadedImage.width, preloadedImage.height);
+
+            // 4. Dibujar la imagen transparente (preloadedImage) encima
+            ctx.drawImage(preloadedImage, 0, 0);
+
+            // 5. Obtener la nueva URL y Blob
+            compositionCanvas.toBlob((blob) => {
+                currentDownloadUrl = URL.createObjectURL(blob);
+                resultImage.src = currentDownloadUrl;
+                downloadLink.href = currentDownloadUrl;
+                downloadLink.download = `con_fondo_${color.replace('#', '')}_${baseName}.png`;
+                updateStatus(`Fondo ${color} aplicado correctamente. Listo para descargar.`);
+            }, 'image/png');
+        }
+
+
+        // --- Lógica de Warm-Up ---
+        async function warmUpAPI() {
+            try {
+                // El endpoint raíz es API_URL menos la ruta /remover
+                const WARMUP_URL = API_URL.replace('/remover', ''); 
+                updateStatus("🚀 Iniciando servicio en segundo plano (Warm-up)...", false);
+                
+                fetch(WARMUP_URL, { 
+                    method: 'GET',
+                    signal: AbortSignal.timeout(5000) 
+                })
+                .then(response => {
+                    if (response.ok || response.status === 404) {
+                        updateStatus("🔥 Servicio activo. El primer procesamiento será más rápido.", false);
+                    } else {
+                        console.warn(`Warm-up fallido (Status: ${response.status}). Cold start esperado.`, response.status);
+                        updateStatus("Servicio listo. (Cold Start esperado en el primer uso).", false);
+                    }
+                })
+                .catch(e => {
+                     // Capturar TimeoutError y AbortError silenciosamente
+                     if (e.name === 'TimeoutError' || e.name === 'AbortError') {
+                         console.warn("Warm-up: Solicitud abortada por timeout (5s). Instancia probablemente en calentamiento.");
+                     } else {
+                         console.error("Error durante el Warm-up:", e);
+                     }
+                     updateStatus("Servicio listo. (Cold Start esperado en el primer uso).", false);
+                });
+
+            } catch (error) {
+                console.error("Error en la configuración del Warm-up:", error);
+                updateStatus("Servicio listo. (Cold Start esperado en el primer uso).", false);
+            }
+        }
+
+        // --- Manejo de Eventos ---
         dropZone.addEventListener('dragover', (e) => {
             e.preventDefault();
             dropZone.classList.add('dragover');
@@ -142,46 +400,63 @@
             }
         });
 
-        // --- Llamada a la API de Cloud Run con Backoff ---
+        processButton.addEventListener('click', processImage);
+        
+        // Listener para limpiar la URL cuando el usuario descarga el archivo
+        downloadLink.addEventListener('click', () => {
+            // El navegador gestiona la descarga, la URL debe seguir activa hasta ese momento.
+            // Limpiamos la URL al cargar un nuevo archivo, no al hacer clic en descargar.
+        });
 
+
+        // --- Llamada a la API de Cloud Run con Backoff ---
         async function processImage() {
             if (!selectedFile) return;
 
+            // Reset UI
             processButton.disabled = true;
             downloadArea.classList.add('hidden');
+            backgroundControls.classList.add('hidden');
             resultImage.src = "https://placehold.co/400x300/e0e0e0/555555?text=PROCESANDO...";
-            updateStatus("Procesando... (puede tomar unos segundos en el cold start)...");
+            updateStatus("Enviando a Cloud Run (puede tomar unos segundos en el cold start)...");
+            
+            startProgressSimulation();
+            revokeCurrentDownloadUrl(); // Asegurar que la URL anterior sea revocada
 
             const formData = new FormData();
             formData.append('file', selectedFile);
 
             const maxRetries = 3;
-            let delay = 1000; // 1 segundo
+            let delay = 1000;
             
             for (let i = 0; i < maxRetries; i++) {
                 try {
                     const response = await fetch(API_URL, {
                         method: 'POST',
                         body: formData,
-                        // El navegador añade automáticamente el 'Content-Type: multipart/form-data'
                     });
 
                     if (response.ok) {
                         const blob = await response.blob();
-                        const resultUrl = URL.createObjectURL(blob);
-                        resultImage.src = resultUrl;
-                        downloadLink.href = resultUrl;
-                        downloadLink.download = `sin_fondo_${selectedFile.name.split('.')[0] || 'resultado'}.png`;
+                        
+                        // 1. ESPERAR A QUE LA IMAGEN SE PRECARGUE ANTES DE HABILITAR LOS CONTROLES
+                        updateStatus("Cargando imagen para composición ultra-rápida...");
+                        await preloadTransparentImage(blob); 
+                        
+                        // 2. Habilitar controles y aplicar el fondo por defecto (instantáneo)
+                        backgroundControls.classList.remove('hidden');
+                        applyBackground('transparent'); // Mostrar transparente por defecto (ahora instantáneo)
+                        
                         downloadArea.classList.remove('hidden');
-                        updateStatus("✅ ¡Procesamiento Exitoso! La imagen sin fondo está lista.");
-                        return; // Salir de la función si es exitoso
+                        updateStatus("✅ ¡Procesamiento y Precarga Exitosos! Elige un fondo si lo deseas.");
+                        stopProgressSimulation(true);
+                        processButton.disabled = false;
+                        return;
                     } else if (response.status === 503 && i < maxRetries - 1) {
-                        // Error 503 es a menudo un "cold start" o error temporal. Reintentar.
                         updateStatus(`Error 503 (Servicio no disponible). Reintentando en ${delay / 1000}s...`);
                         await new Promise(resolve => setTimeout(resolve, delay));
-                        delay *= 2; // Backoff exponencial
+                        delay *= 2;
                     } else {
-                        // Otros errores (400, 500, etc.)
                         const errorText = await response.text();
                         throw new Error(`Error ${response.status}: ${errorText}`);
                     }
@@ -189,18 +464,19 @@
                     if (i === maxRetries - 1) {
                          updateStatus(`❌ Error fatal después de ${maxRetries} intentos: ${error.message}`, true);
                          console.error(error);
-                    } else {
-                        // El bucle continuará si no es el último intento
                     }
+                    stopProgressSimulation(false);
                 }
             }
             processButton.disabled = false;
         }
 
-        processButton.addEventListener('click', processImage);
-
-        // Inicializar el estado al cargar
-        setFile(null); 
+        // Inicializar la aplicación
+        window.onload = () => {
+            setupColorSwatches();
+            setFile(null); 
+            warmUpAPI(); // Iniciamos el warm-up al cargar la página.
+        };
     </script>
 </body>
 </html>
